@@ -1,0 +1,48 @@
+name: Build Angel FnO Master
+on:
+  schedule:
+    - cron: "0 3 * * 1-5" # रोज सकाळी 8:30 AM IST (Mon-Fri)
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download & Filter Angel Scrip Master
+        run: |
+          curl -sSL "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json" -o raw.json
+          node -e '
+            const fs = require("fs");
+            const raw = JSON.parse(fs.readFileSync("raw.json", "utf8"));
+            const keep = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"]);
+            const out = [];
+            for (const r of raw) {
+              if ((r.exch_seg === "NFO" || r.exch_seg === "BFO") && keep.has(r.name)) {
+                const sym = r.symbol || "";
+                const optType = sym.endsWith("CE") ? "CE" : sym.endsWith("PE") ? "PE" : "";
+                out.push({
+                  token: String(r.token),
+                  symbol: sym,
+                  name: r.name,
+                  exch: r.exch_seg,
+                  expiry: r.expiry,
+                  strike: Number(r.strike) / 100,
+                  lot: Number(r.lotsize || 1),
+                  optType
+                });
+              }
+            }
+            fs.writeFileSync("angel-fno-master.json", JSON.stringify(out));
+            console.log("Filtered rows:", out.length);
+          '
+          rm -f raw.json
+      - name: Commit Filtered Master
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add angel-fno-master.json
+          git diff --staged --quiet || git commit -m "Update Angel FnO Master"
+          git push
